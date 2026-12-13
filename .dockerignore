@@ -6,6 +6,13 @@
 !src/utils.py
 !src/features.py
 !src/drift.py
+!src/train.py
+!src/journal.py
+!src/retrain.py
+!ct/__init__.py
+!ct/trainer_service.py
+!monitoring/ct_base.parquet
+!requirements-trainer.txt
 !monitoring/__init__.py
 !monitoring/drift_service.py
 !monitoring/reference.parquet

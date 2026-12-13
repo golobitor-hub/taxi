@@ -114,3 +114,16 @@ stages:
       - monitoring.reference_path
     outs:
       - monitoring/reference.parquet
+
+  ct_base:
+    desc: Исторические данные с ответами для непрерывного обучения (лаба 8)
+    cmd: python -m src.ct_base
+    deps:
+      - data/features
+      - src/ct_base.py
+    params:
+      - seed
+      - ct.base_size
+      - ct.base_path
+    outs:
+      - monitoring/ct_base.parquet

@@ -74,6 +74,27 @@ class Health(BaseModel):
     version: str
 
 
+class Feedback(BaseModel):
+    """Фактический результат поездки, который становится известен после её окончания (ЛР8)."""
+
+    model_config = ConfigDict(extra="forbid",
+                              json_schema_extra={"examples": [{"id": "id2875421", "trip_duration": 455}]})
+    id: str = Field(min_length=1, max_length=64, description="id поездки из запроса /predict")
+    trip_duration: int = Field(ge=_V["duration_min_sec"], le=_V["duration_max_sec"], description="Длительность, с")
+
+
+class FeedbackResponse(BaseModel):
+    accepted: bool
+    is_anomaly: bool = Field(description="Была ли поездка аномальной на самом деле")
+
+
+class ReloadResponse(BaseModel):
+    reloaded: bool
+    previous_sha256: str | None
+    model_sha256: str
+    threshold: float
+
+
 class ModelInfo(BaseModel):
     model_type: str
     model_sha256: str

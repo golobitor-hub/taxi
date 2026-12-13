@@ -333,3 +333,52 @@ docker compose down                        # остановить (журнал 
 
 Дашборд генерируется скриптом `monitoring/grafana/make_dashboard.py`; CI проверяет, что JSON в репозитории
 совпадает с генератором, и что `docker-compose.yml` корректен. Тесты: `tests/test_monitoring.py`.
+
+---
+
+# Лабораторная работа №8. Data/Concept Drift и замкнутый контур CD4ML
+
+```
+ поток ──► API ──► журнал ──► монитор: data drift (Evidently) + качество модели по /feedback (concept drift)
+            ▲                        │ метрики
+            │ /admin/reload          ▼
+            │               Prometheus: правила алертов ──► Alertmanager ──► trainer (POST /alerts)
+            │                                                                   │ переобучение, сравнение
+            └────────────── новая модель, порог и эталон в ./runtime ◄──────────┘ champion / challenger
+```
+
+* **Concept drift.** Фактическая длительность поездки приходит в `POST /feedback`. Монитор сопоставляет её с
+  прогнозом по `id` и считает recall, precision, F1 и PR-AUC текущей модели на последних 3000 размеченных
+  поездках (`/performance`, метрика `model_performance`); при < 20 реальных аномалиях в окне метрика скрыта.
+* **Алерты** (`monitoring/prometheus/alerts.yml`): `DataDriftDetected` (доля сдвига ≥ 0.3 дольше минуты),
+  `ModelRecallDegraded` (recall < 0.7 дольше минуты) — оба с меткой `trigger_retrain="true"`;
+  `HighValidationErrorRate` (> 5 % запросов 422), `HighLatencyP95`, `APIDown`, `DriftMonitorStale`.
+  Alertmanager отправляет все алерты вебхуком в сервис переобучения.
+* **Continuous Training** (`ct/trainer_service.py`, логика — `src/retrain.py`). По алерту с
+  `trigger_retrain="true"` берёт последние 3000 поездок с ответом, делит их по времени на fit / calib / test,
+  обучает challenger на fit + истории (стадия DVC `ct_base`, свежие поездки весят в 10 раз больше), подбирает
+  порог на calib (recall ≥ 0.9) и сравнивает с champion на test по PR-AUC. Если прирост ≥ 0.02 — сохраняет
+  `runtime/models/model_vN.joblib`, атомарно подменяет текущую модель, порог и эталон монитора и вызывает
+  `POST /admin/reload` у API (модель меняется без перезапуска). Каждая попытка — в `runtime/registry.jsonl`;
+  после выкатки пауза 5 минут (на демонстрационном стенде 2), после отклонённой попытки — 90 секунд.
+  Если challenger не лучше, а текущая модель на свежих данных держит recall ≥ 0.8, сдвиг признаётся
+  безвредным: модель остаётся, обновляется только эталон монитора (результат `rebaselined`).
+
+## Стресс-тест
+
+```bash
+docker compose up --build -d
+python scripts/stress_test.py          # ~12 минут; протокол: reports/stress_test/stress_test_*.md
+```
+
+Фазы: обычный поток → «испорченный» поток при повышенной нагрузке (длительность поездок от 2 км ×3 — concept
+drift; 30 % поездок ночью в аэропорт — data drift; 8 % запросов нарушают контракт) → тот же сдвиг без
+испорченных запросов. Скрипт сам проверяет: в норме алертов нет; срабатывают алерты concept drift, data drift и
+ошибок валидации; алерт запускает переобучение; новая модель выкачена и загружена в API; recall восстановился
+и алерты сняты; ошибок 5xx нет, p95 < 500 мс.
+
+| Сервис | Адрес |
+|---|---|
+| Переобучение: версия, история | http://127.0.0.1:8002/status |
+| Качество модели | http://127.0.0.1:8001/performance |
+| Алерты Prometheus / Alertmanager | http://127.0.0.1:9090/alerts, http://127.0.0.1:9093 |

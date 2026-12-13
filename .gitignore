@@ -21,3 +21,8 @@ test-reports/
 # Журнал запросов API (ЛР7) и HTML-отчёты Evidently
 logs/
 monitoring/reports/
+
+# Рабочие артефакты стенда (ЛР8): текущая модель, версии, эталон, реестр переобучений
+runtime/
+# Протоколы стресс-теста
+reports/stress_test/

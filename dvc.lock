@@ -275,3 +275,25 @@ stages:
       hash: md5
       md5: 28411fad43680354f88039229316d76b
       size: 212106
+  ct_base:
+    cmd: python -m src.ct_base
+    deps:
+    - path: data/features
+      hash: md5
+      md5: 1fab77b82aeeb009685506ed30ba7965.dir
+      size: 110862516
+      nfiles: 8
+    - path: src/ct_base.py
+      hash: md5
+      md5: f4c944f7f17deb4ef28a74ab883cdd9a
+      size: 1637
+    params:
+      params.yaml:
+        ct.base_path: monitoring/ct_base.parquet
+        ct.base_size: 50000
+        seed: 42
+    outs:
+    - path: monitoring/ct_base.parquet
+      hash: md5
+      md5: 55dad4dfd5e5b57e96ef8db4982a065c
+      size: 1730192

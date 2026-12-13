@@ -1,0 +1,14 @@
+# Все алерты уходят вебхуком в сервис переобучения: он запускает Continuous Training только по алертам
+# с меткой trigger_retrain="true", а остальные лишь считает (метрика ct_alerts_received_total).
+route:
+  receiver: ct-trainer
+  group_by: [alertname]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 2m      # пока алерт активен, повторять: переобучение может быть отклонено
+
+receivers:
+  - name: ct-trainer
+    webhook_configs:
+      - url: http://trainer:8002/alerts
+        send_resolved: true

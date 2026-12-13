@@ -114,6 +114,34 @@ series("Доля сдвинувшихся колонок и средняя ве�
         target('drift_anomaly_probability_mean{dataset="reference"}', "вероятность аномалии: эталон")],
        0, 28, w=24, h=8, unit="percentunit")
 
+# --- качество модели, алерты, непрерывное обучение (ЛР8) ---------------------------------------------
+row("Качество модели (concept drift), алерты и непрерывное обучение", 36)
+stat("Активные алерты", 'count(ALERTS{alertstate="firing"}) or vector(0)', 0, 37,
+     steps=[{"color": "green", "value": None}, {"color": "red", "value": 1}])
+stat("Recall модели (последние поездки с ответом)", 'model_performance{metric="recall"}', 6, 37, decimals=2,
+     steps=[{"color": "red", "value": None}, {"color": "green", "value": 0.7}],
+     desc="Пусто, пока в окне меньше 20 реальных аномалий. Алерт ModelRecallDegraded — ниже 0.7 дольше минуты")
+stat("Версия модели", "ct_model_version", 12, 37, steps=[{"color": "blue", "value": None}])
+stat("Переобучений: выкачено / отклонено",
+     'sum(ct_retrain_runs_total{result="promoted"}) or vector(0)', 18, 37, w=3,
+     steps=[{"color": "green", "value": None}])
+stat("отклонено/пропущено", 'sum(ct_retrain_runs_total{result=~"rejected|skipped|error"}) or vector(0)', 21, 37, w=3,
+     steps=[{"color": "orange", "value": None}])
+series("Качество текущей модели на поездках с известным ответом (порог recall 0.7)",
+       [target('model_performance{metric="recall"}', "recall"),
+        target('model_performance{metric="precision"}', "precision"),
+        target('model_performance{metric="pr_auc"}', "PR-AUC")], 0, 41, w=12, h=9, unit="percentunit",
+       threshold=0.7)
+series("Активные алерты", [target('ALERTS{alertstate="firing"}', "{{alertname}}")], 12, 41, w=12, h=9,
+       desc="Алерты с trigger_retrain=true запускают переобучение через Alertmanager")
+series("Доля аномалий: фактическая и по прогнозу модели",
+       [target('model_anomaly_rate{kind="actual"}', "фактическая"),
+        target('model_anomaly_rate{kind="predicted"}', "по прогнозу")], 0, 50, w=12, h=8, unit="percentunit")
+series("Версия модели и переобучение",
+       [target("ct_model_version", "версия модели"), target("ct_training_in_progress", "идёт переобучение"),
+        target('ct_last_pr_auc{model="champion"}', "PR-AUC champion"),
+        target('ct_last_pr_auc{model="challenger"}', "PR-AUC challenger")], 12, 50, w=12, h=8)
+
 dashboard = {"title": "Taxi: инференс и сдвиги", "uid": "taxi-drift", "tags": ["taxi", "drift"],
              "timezone": "browser", "schemaVersion": 39, "version": 1, "editable": True,
              "refresh": "5s", "time": {"from": "now-30m", "to": "now"}, "panels": panels}

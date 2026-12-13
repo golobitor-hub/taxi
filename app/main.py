@@ -3,6 +3,7 @@
 Запуск локально:  uvicorn app.main:app --reload       (документация: http://127.0.0.1:8000/docs)
 Пути к модели можно переопределить переменными окружения MODEL_PATH и THRESHOLD_PATH,
 путь к журналу запросов — REQUEST_LOG_PATH. Метрики Prometheus: GET /metrics.
+ADMIN_TOKEN включает POST /admin/reload — замену модели без перезапуска (её вызывает сервис переобучения).
 """
 import logging
 import os
@@ -11,7 +12,7 @@ from pathlib import Path
 from time import perf_counter
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse, Response
@@ -19,13 +20,25 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app import __version__, telemetry
 from app.predictor import Predictor
-from app.schemas import BatchRequest, BatchResponse, Health, ModelInfo, Prediction, Trip
-from src.utils import PROJECT_ROOT
+from app.schemas import (
+    BatchRequest,
+    BatchResponse,
+    Feedback,
+    FeedbackResponse,
+    Health,
+    ModelInfo,
+    Prediction,
+    ReloadResponse,
+    Trip,
+)
+from src.utils import PROJECT_ROOT, load_params
 
 log = logging.getLogger("uvicorn.error")
 
 # Метки endpoint в метриках — только известные пути, чтобы случайные URL не плодили временные ряды
-KNOWN_PATHS = {"/", "/health", "/model/info", "/predict", "/predict/batch", "/metrics", "/docs", "/openapi.json"}
+KNOWN_PATHS = {"/", "/health", "/model/info", "/predict", "/predict/batch", "/feedback", "/admin/reload",
+               "/metrics", "/docs", "/openapi.json"}
+ANOMALY_SEC = load_params()["target"]["anomaly_threshold_sec"]
 
 
 def _paths() -> tuple[Path, Path]:
@@ -121,6 +134,35 @@ def model_info(request: Request) -> ModelInfo:
 @app.post("/predict", response_model=Prediction, tags=["inference"])
 def predict(trip: Trip, request: Request) -> Prediction:
     return _predict_and_log(request, [trip], "/predict")[0]
+
+
+@app.post("/feedback", response_model=FeedbackResponse, tags=["inference"])
+def feedback(item: Feedback, request: Request) -> FeedbackResponse:
+    """Фактическая длительность поездки: по ней монитор считает recall/precision модели (concept drift)."""
+    is_anomaly = item.trip_duration > ANOMALY_SEC
+    telemetry.log_feedback(request.state.request_id, item.id, item.trip_duration, is_anomaly)
+    return FeedbackResponse(accepted=True, is_anomaly=is_anomaly)
+
+
+@app.post("/admin/reload", response_model=ReloadResponse, tags=["service"])
+def reload_model(request: Request, x_admin_token: str | None = Header(None)) -> ReloadResponse:
+    """Загрузить модель и порог заново (после переобучения). Старая модель работает, пока новая не загрузилась."""
+    token = os.environ.get("ADMIN_TOKEN")
+    if not token or x_admin_token != token:
+        raise HTTPException(status_code=403, detail="Нужен заголовок X-Admin-Token")
+    old = request.app.state.predictor
+    try:
+        new = Predictor(*_paths())
+    except (FileNotFoundError, KeyError, ValueError) as e:
+        telemetry.MODEL_RELOADS.labels(result="error").inc()
+        raise HTTPException(status_code=500, detail=f"Модель не загружена, работает прежняя: {e}") from e
+    request.app.state.predictor = new
+    telemetry.MODEL_LOADED.clear()
+    telemetry.MODEL_LOADED.labels(model_sha256=new.info.model_sha256).set(1)
+    telemetry.MODEL_RELOADS.labels(result="ok").inc()
+    log.info("Модель перезагружена: sha256 %s", new.info.model_sha256)
+    return ReloadResponse(reloaded=True, previous_sha256=old.info.model_sha256 if old else None,
+                          model_sha256=new.info.model_sha256, threshold=new.threshold)
 
 
 @app.post("/predict/batch", response_model=BatchResponse, tags=["inference"])

@@ -22,13 +22,15 @@ from src.utils import PROJECT_ROOT
 
 REQUESTS = Counter("api_requests_total", "HTTP-запросы к API", ["endpoint", "method", "status"])
 LATENCY = Histogram("api_request_latency_seconds", "Время обработки запроса", ["endpoint"],
-                    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5))
+                    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.75, 1, 2.5))
 PREDICTIONS = Counter("api_predictions_total", "Предсказанные поездки", ["result"])
 PROBABILITY = Histogram("api_anomaly_probability", "Распределение вероятности аномалии",
                         buckets=[i / 10 for i in range(1, 11)])
 VALIDATION_ERRORS = Counter("api_validation_errors_total", "Ошибки валидации входных данных",
                             ["field", "error_type"])
 MODEL_LOADED = Gauge("api_model_loaded", "1, если модель загружена", ["model_sha256"])
+FEEDBACK = Counter("api_feedback_total", "Полученные фактические результаты поездок", ["actual"])
+MODEL_RELOADS = Counter("api_model_reloads_total", "Перезагрузки модели без перезапуска сервиса", ["result"])
 
 # --- журнал запросов ---------------------------------------------------------------------------------
 
@@ -70,6 +72,13 @@ def log_predictions(request_id: str, endpoint: str, trips, predictions, latency_
                   "input": trip.model_dump(mode="json"), "anomaly_probability": pred.anomaly_probability,
                   "is_anomaly": pred.is_anomaly, "latency_ms": round(latency_ms, 3), "model_sha256": model_sha}
         log.info(json.dumps(record, ensure_ascii=False))
+
+
+def log_feedback(request_id: str, trip_id: str, trip_duration: int, is_anomaly: bool):
+    FEEDBACK.labels(actual="anomaly" if is_anomaly else "normal").inc()
+    record = {"ts": _now(), "request_id": request_id, "type": "feedback", "id": trip_id,
+              "trip_duration": trip_duration}
+    request_logger().info(json.dumps(record, ensure_ascii=False))
 
 
 def log_rejected(request_id: str, endpoint: str, errors: list):

@@ -6,7 +6,9 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_RETRIES=10
 
 WORKDIR /app
 
@@ -14,7 +16,7 @@ COPY requirements-monitor.txt .
 RUN pip install -r requirements-monitor.txt
 
 COPY params.yaml .
-COPY src/__init__.py src/utils.py src/features.py src/drift.py src/
+COPY src/__init__.py src/utils.py src/features.py src/train.py src/drift.py src/journal.py src/retrain.py src/
 COPY monitoring/__init__.py monitoring/drift_service.py monitoring/
 COPY monitoring/reference.parquet monitoring/
 

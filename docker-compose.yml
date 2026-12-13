@@ -1,33 +1,67 @@
-# Полный стенд: API инференса + мониторинг сдвигов (Evidently) + Prometheus + Grafana.
-#   dvc pull                    # модель и эталон (или dvc repro)
+# Полный контур CD4ML: инференс -> журнал -> мониторинг (Evidently) -> Prometheus -> алерты (Alertmanager)
+# -> непрерывное обучение (trainer) -> новая модель в API без перезапуска.
+#   dvc pull                    # модель, эталон и история для переобучения (или dvc repro)
 #   docker compose up --build -d
 #   API          http://127.0.0.1:8000/docs
-#   Монитор      http://127.0.0.1:8001/drift   (HTML-отчёт Evidently: /report)
-#   Prometheus   http://127.0.0.1:9090
-#   Grafana      http://127.0.0.1:3000         (дашборд «Taxi: инференс и сдвиги»)
+#   Монитор      http://127.0.0.1:8001/drift  /performance  /report
+#   Переобучение http://127.0.0.1:8002/status
+#   Prometheus   http://127.0.0.1:9090        (алерты: /alerts)
+#   Alertmanager http://127.0.0.1:9093
+#   Grafana      http://127.0.0.1:3000
+# Текущая модель, её версии, эталон и реестр переобучений лежат в ./runtime (общий каталог сервисов).
+# Сброс стенда к модели из конвейера: docker compose down -v, затем удалить каталог ./runtime.
+x-admin-token: &admin-token ${ADMIN_TOKEN:-local-dev-token}   # локальный стенд; в проде — секрет
+
 services:
+  trainer:
+    build:
+      context: .
+      dockerfile: ct/Dockerfile
+    image: taxi-trainer:0.8.0
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./runtime:/app/runtime          # пишет новые версии модели, порог, эталон, реестр
+      - request-logs:/app/logs:ro
+    environment:
+      API_URL: http://api:8000
+      ADMIN_TOKEN: *admin-token
+      CT_COOLDOWN_SEC: "120"            # для демонстрации короче, чем в params.yaml (300)
+    restart: unless-stopped
+
   api:
     build: .
-    image: taxi-anomaly-api:0.7.0
+    image: taxi-anomaly-api:0.8.0
     ports:
       - "8000:8000"
     volumes:
-      - request-logs:/app/logs          # журнал запросов, его читает монитор
+      - request-logs:/app/logs          # журнал запросов, его читают монитор и trainer
+      - ./runtime:/app/runtime:ro
+    environment:
+      MODEL_PATH: /app/runtime/final_model.joblib
+      THRESHOLD_PATH: /app/runtime/threshold.json
+      ADMIN_TOKEN: *admin-token
+    depends_on:
+      trainer:
+        condition: service_healthy      # trainer заполняет ./runtime стартовой моделью
     restart: unless-stopped
 
   monitor:
     build:
       context: .
       dockerfile: monitoring/Dockerfile
-    image: taxi-drift-monitor:0.7.0
+    image: taxi-drift-monitor:0.8.0
     ports:
       - "8001:8001"
     volumes:
-      - request-logs:/app/logs:ro       # только чтение
+      - request-logs:/app/logs:ro
+      - ./runtime:/app/runtime:ro
     environment:
-      DRIFT_INTERVAL_SEC: "15"          # для демонстрации чаще, чем в params.yaml
+      REFERENCE_PATH: /app/runtime/reference.parquet
+      DRIFT_INTERVAL_SEC: "15"
     depends_on:
-      - api
+      trainer:
+        condition: service_healthy
     restart: unless-stopped
 
   prometheus:
@@ -36,10 +70,21 @@ services:
       - "9090:9090"
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     depends_on:
       - api
       - monitor
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    ports:
+      - "9093:9093"
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    depends_on:
+      - trainer
     restart: unless-stopped
 
   grafana:

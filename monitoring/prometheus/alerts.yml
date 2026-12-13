@@ -1,0 +1,59 @@
+# Правила алертов. Метка trigger_retrain="true" — сервис переобучения (ct/trainer_service.py) запускает
+# Continuous Training; остальные алерты только сообщают о проблеме.
+groups:
+  - name: taxi-model
+    rules:
+      - alert: DataDriftDetected
+        expr: drift_share >= 0.3
+        for: 1m
+        labels:
+          severity: warning
+          trigger_retrain: "true"
+        annotations:
+          summary: "Сдвиг входных данных: сдвинулось {{ $value | humanizePercentage }} колонок"
+          description: "Окно последних запросов отличается от эталона (Evidently). Порог 30 % дольше минуты."
+
+      - alert: ModelRecallDegraded
+        expr: model_performance{metric="recall"} < 0.7
+        for: 1m
+        labels:
+          severity: critical
+          trigger_retrain: "true"
+        annotations:
+          summary: "Concept drift: recall модели упал до {{ $value | printf \"%.2f\" }}"
+          description: "На последних поездках с известным ответом модель пропускает аномалии (норма ~0.89)."
+
+      - alert: HighValidationErrorRate
+        expr: |
+          sum(rate(api_requests_total{endpoint=~"/predict.*",status="422"}[2m]))
+            / sum(rate(api_requests_total{endpoint=~"/predict.*"}[2m])) > 0.05
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Отклонено валидацией {{ $value | humanizePercentage }} запросов"
+          description: "Поток содержит много запросов, нарушающих контракт данных."
+
+      - alert: HighLatencyP95
+        expr: histogram_quantile(0.95, sum by (le) (rate(api_request_latency_seconds_bucket{endpoint="/predict"}[2m]))) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Время ответа p95 {{ $value | humanizeDuration }}"
+
+      - alert: APIDown
+        expr: up{job="api"} == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "API инференса недоступен"
+
+      - alert: DriftMonitorStale
+        expr: time() - drift_last_run_timestamp_seconds > 120
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Сервис мониторинга не считал сдвиг больше 2 минут"
