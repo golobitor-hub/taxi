@@ -5,6 +5,11 @@
 !src/__init__.py
 !src/utils.py
 !src/features.py
+!src/drift.py
+!monitoring/__init__.py
+!monitoring/drift_service.py
+!monitoring/reference.parquet
+!requirements-monitor.txt
 !app/
 !models/final_model.joblib
 !models/threshold.json

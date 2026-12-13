@@ -245,3 +245,33 @@ stages:
       hash: md5
       md5: 80bb1ccf09c3bc9e02df70cabbcde654
       size: 984
+  reference:
+    cmd: python -m src.reference
+    deps:
+    - path: data/features
+      hash: md5
+      md5: 1fab77b82aeeb009685506ed30ba7965.dir
+      size: 110862516
+      nfiles: 8
+    - path: models/final_model.joblib
+      hash: md5
+      md5: 5753d4c3e66bfc217343ebfc6c73ee7d
+      size: 383680
+    - path: src/drift.py
+      hash: md5
+      md5: 68fd623f2f0aa13b60d94f1b13c353b0
+      size: 4615
+    - path: src/reference.py
+      hash: md5
+      md5: 46528f4f1af03742a455ea57c2295176
+      size: 1454
+    params:
+      params.yaml:
+        monitoring.reference_path: monitoring/reference.parquet
+        monitoring.reference_size: 5000
+        seed: 42
+    outs:
+    - path: monitoring/reference.parquet
+      hash: md5
+      md5: 28411fad43680354f88039229316d76b
+      size: 212106

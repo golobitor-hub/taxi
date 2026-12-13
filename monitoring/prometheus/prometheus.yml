@@ -1,0 +1,13 @@
+# Prometheus опрашивает API (метрики запросов и прогнозов) и сервис мониторинга (метрики дрейфа).
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: api
+    static_configs:
+      - targets: ["api:8000"]
+
+  - job_name: drift-monitor
+    static_configs:
+      - targets: ["monitor:8001"]

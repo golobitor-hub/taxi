@@ -1,7 +1,7 @@
 # CI: на каждый push (в любую ветку) и pull request запускаются три независимые проверки:
-#   1) lint        — ruff + проверка, что dvc.yaml собирается в граф стадий;
+#   1) lint        — ruff, граф стадий dvc.yaml, docker-compose.yml и дашборд Grafana;
 #   2) data-tests  — контракт данных Great Expectations и quality gate из ЛР2;
-#   3) unit-tests  — юнит-тесты предобработки, метрик и REST API (FastAPI) + покрытие кода.
+#   3) unit-tests  — юнит-тесты предобработки, метрик, REST API и мониторинга сдвигов + покрытие кода.
 # Полный датасет лежит в DVC-хранилище и раннеру недоступен, поэтому тесты данных идут на
 # реальной выборке tests/fixtures/train_sample.csv; тесты с маркером `data` здесь пропускаются.
 name: CI
@@ -47,6 +47,14 @@ jobs:
       - name: Граф стадий DVC (dvc.yaml корректен)
         run: dvc dag
 
+      - name: docker-compose.yml корректен (стенд мониторинга)
+        run: docker compose config --quiet
+
+      - name: Дашборд Grafana совпадает с генератором
+        run: |
+          python monitoring/grafana/make_dashboard.py
+          git diff --exit-code monitoring/grafana/dashboards/taxi.json
+
   data-tests:
     name: Тесты данных (Great Expectations)
     runs-on: ubuntu-latest
@@ -78,7 +86,7 @@ jobs:
           path: test-reports/
 
   unit-tests:
-    name: Юнит-тесты предобработки и API
+    name: Юнит-тесты предобработки, API и мониторинга
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -98,7 +106,7 @@ jobs:
       - name: pytest + покрытие
         run: >
           pytest -m "not data" --ignore=tests/test_data_contract.py
-          --cov=src --cov=app --cov-report=term-missing --cov-report=xml:test-reports/coverage.xml
+          --cov=src --cov=app --cov=monitoring --cov-report=term-missing --cov-report=xml:test-reports/coverage.xml
           --junitxml=test-reports/junit-unit.xml
 
       - name: Сохранить отчёты

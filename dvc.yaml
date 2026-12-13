@@ -99,3 +99,18 @@ stages:
     metrics:
       - metrics/baseline_metrics.json:
           cache: false
+
+  reference:
+    desc: Эталонная выборка для мониторинга сдвигов распределений (лаба 7)
+    cmd: python -m src.reference
+    deps:
+      - data/features
+      - models/final_model.joblib
+      - src/drift.py
+      - src/reference.py
+    params:
+      - seed
+      - monitoring.reference_size
+      - monitoring.reference_path
+    outs:
+      - monitoring/reference.parquet

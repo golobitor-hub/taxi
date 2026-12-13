@@ -1,42 +1,26 @@
 """Тесты REST API (app/): валидация входных данных, инференс, служебные эндпоинты.
 
-Настоящая модель хранится в DVC и в CI недоступна, поэтому здесь на реальной выборке
-tests/fixtures/train_sample.csv обучается маленькая модель того же типа и подставляется через MODEL_PATH.
+Настоящая модель хранится в DVC и в CI недоступна, поэтому подставляется маленькая модель того же типа,
+обученная на tests/fixtures/train_sample.csv (фикстура model_files в conftest.py).
 """
-import json
-
-import joblib
 import numpy as np
 import pandas as pd
 import pytest
+from conftest import TEST_THRESHOLD as THRESHOLD
 from fastapi.testclient import TestClient
-from sklearn.ensemble import HistGradientBoostingClassifier
 
 from app.main import app
 from app.schemas import EXAMPLE_TRIP, MAX_BATCH
 from src.features import make_features
 
-THRESHOLD = 0.5
-
 
 @pytest.fixture(scope="module")
-def model_files(tmp_path_factory):
-    sample = pd.read_csv("tests/fixtures/train_sample.csv", parse_dates=["pickup_datetime", "dropoff_datetime"])
-    X = make_features(sample)
-    y = (sample["trip_duration"] > sample["trip_duration"].median()).astype(int)  # сбалансированная цель
-    model = HistGradientBoostingClassifier(max_iter=20, random_state=0).fit(X, y)
-    d = tmp_path_factory.mktemp("model")
-    joblib.dump(model, d / "model.joblib")
-    (d / "threshold.json").write_text(json.dumps({"threshold": THRESHOLD, "target_recall": 0.9, "n_iter": 20}))
-    return d / "model.joblib", d / "threshold.json", model
-
-
-@pytest.fixture(scope="module")
-def client(model_files):
+def client(model_files, tmp_path_factory):
     model_path, thr_path, _ = model_files
     mp = pytest.MonkeyPatch()
     mp.setenv("MODEL_PATH", str(model_path))
     mp.setenv("THRESHOLD_PATH", str(thr_path))
+    mp.setenv("REQUEST_LOG_PATH", str(tmp_path_factory.mktemp("logs") / "requests.jsonl"))
     with TestClient(app) as c:  # with — чтобы выполнился lifespan (загрузка модели)
         yield c
     mp.undo()

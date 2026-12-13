@@ -20,8 +20,10 @@ COPY src/__init__.py src/utils.py src/features.py src/
 COPY app/ app/
 COPY models/final_model.joblib models/threshold.json models/
 
-# Сервис не работает от root
-RUN useradd --create-home --uid 10001 appuser
+# Сервис не работает от root. Каталог журнала запросов принадлежит appuser — иначе общий том
+# docker compose (см. docker-compose.yml) смонтируется от root и запись в журнал упадёт
+RUN useradd --create-home --uid 10001 appuser && mkdir -p /app/logs && chown appuser /app/logs
+ENV REQUEST_LOG_PATH=/app/logs/requests.jsonl
 USER appuser
 
 EXPOSE 8000

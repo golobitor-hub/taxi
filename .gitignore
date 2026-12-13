@@ -17,3 +17,7 @@ mlartifacts/
 .coverage
 coverage.xml
 test-reports/
+
+# Журнал запросов API (ЛР7) и HTML-отчёты Evidently
+logs/
+monitoring/reports/

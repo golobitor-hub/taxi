@@ -31,5 +31,5 @@ filterwarnings = [
 ]
 
 [tool.coverage.run]
-source = ["src", "app"]
-omit = ["src/predict.py"]
+source = ["src", "app", "monitoring"]
+omit = ["src/predict.py", "monitoring/grafana/*"]
